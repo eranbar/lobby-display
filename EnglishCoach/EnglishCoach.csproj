@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Lets us store the API key outside source control: `dotnet user-secrets` -->
+    <UserSecretsId>english-coach-dev</UserSecretsId>
+  </PropertyGroup>
+
+</Project>
