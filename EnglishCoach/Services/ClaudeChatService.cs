@@ -36,17 +36,66 @@ public sealed class ClaudeChatService
         _logger = logger;
     }
 
+    // Instructions for the "language teacher" call. It must answer with JSON only.
+    private const string FeedbackPrompt = """
+        You are an English teacher. The user is a non-native speaker practising spoken
+        business English. You get ONE sentence they said (transcribed from speech, so ignore
+        punctuation and capitalisation). Reply with ONLY a JSON object, no other text:
+        {"isCorrect": boolean, "corrected": string, "issues": [string], "better": string}
+        - isCorrect: true if grammar and word choice are fine.
+        - corrected: the sentence with grammar/word errors fixed (same as input if correct).
+        - issues: at most 3 short, simple explanations of what was wrong (empty if correct).
+        - better: a more natural or more professional way to say it in a business setting.
+        """;
+
     /// <summary>Sends the conversation to Claude and returns the reply text.</summary>
     public async Task<string> GetReplyAsync(IReadOnlyList<ChatMessage> history, CancellationToken ct)
     {
-        _logger.LogInformation("Sending {Count} message(s) to model {Model}", history.Count, _options.Model);
+        _logger.LogInformation("Chat: sending {Count} message(s) to model {Model}", history.Count, _options.Model);
+        var reply = await SendAsync(SystemPrompt, history, maxTokens: 300, ct);
+        _logger.LogInformation("Chat: reply received ({Chars} chars)", reply.Length);
+        return reply;
+    }
 
+    /// <summary>
+    /// Asks Claude to review one sentence. Returns null if the model's answer
+    /// can't be parsed (feedback is a bonus, so we never crash the conversation over it).
+    /// </summary>
+    public async Task<FeedbackResponse?> GetFeedbackAsync(string text, string? context, CancellationToken ct)
+    {
+        _logger.LogInformation("Feedback: reviewing sentence ({Chars} chars)", text.Length);
+
+        var prompt = string.IsNullOrWhiteSpace(context)
+            ? $"Sentence: {text}"
+            : $"Previous line from the other person: {context}\nSentence: {text}";
+        var raw = await SendAsync(FeedbackPrompt, new[] { new ChatMessage("user", prompt) }, maxTokens: 400, ct);
+
+        try
+        {
+            // Models sometimes wrap JSON in ``` fences - cut to the outermost braces.
+            var start = raw.IndexOf('{');
+            var end = raw.LastIndexOf('}');
+            var json = raw[start..(end + 1)];
+            var fb = JsonSerializer.Deserialize<FeedbackResponse>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            _logger.LogInformation("Feedback: isCorrect={Ok}, issues={N}", fb?.IsCorrect, fb?.Issues?.Count);
+            return fb;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Feedback: could not parse model output: {Raw}", raw);
+            return null;
+        }
+    }
+
+    // Shared HTTP call to the Anthropic Messages API; returns the concatenated text blocks.
+    private async Task<string> SendAsync(string system, IEnumerable<ChatMessage> messages, int maxTokens, CancellationToken ct)
+    {
         var body = new
         {
             model = _options.Model,
-            max_tokens = 300,          // replies are short, so cap the cost
-            system = SystemPrompt,
-            messages = history.Select(m => new { role = m.Role, content = m.Content })
+            max_tokens = maxTokens,
+            system,
+            messages = messages.Select(m => new { role = m.Role, content = m.Content })
         };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "v1/messages")
@@ -68,10 +117,7 @@ public sealed class ClaudeChatService
 
         var parsed = JsonSerializer.Deserialize<AnthropicResponse>(json)
                      ?? throw new InvalidOperationException("Empty response from Anthropic");
-        var reply = string.Concat(parsed.Content.Where(c => c.Type == "text").Select(c => c.Text));
-
-        _logger.LogInformation("Reply received ({Chars} chars)", reply.Length);
-        return reply;
+        return string.Concat(parsed.Content.Where(c => c.Type == "text").Select(c => c.Text));
     }
 
     // Minimal shape of the API response - we only read the text blocks.

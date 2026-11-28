@@ -90,5 +90,23 @@ app.MapPost("/chat", async (ChatRequest req, ClaudeChatService chat, Cancellatio
     }
 });
 
+// POST /feedback  { "text": "I am agree with you", "context": "optional previous line" }
+// Returns grammar/vocabulary feedback, or 204 if none could be produced.
+app.MapPost("/feedback", async (FeedbackRequest req, ClaudeChatService chat, CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(req.Text))
+        return Results.BadRequest(new { error = "Text is required." });
+    try
+    {
+        var fb = await chat.GetFeedbackAsync(req.Text, req.Context, ct);
+        return fb is null ? Results.NoContent() : Results.Ok(fb);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Feedback failed");
+        return Results.NoContent(); // feedback is optional - never break the conversation
+    }
+});
+
 logger.LogInformation("EnglishCoach starting. Environment: {Env}", app.Environment.EnvironmentName);
 app.Run();

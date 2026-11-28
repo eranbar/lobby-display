@@ -8,3 +8,12 @@ public sealed record ChatRequest(List<ChatMessage> Messages);
 
 /// <summary>Response body: the coach's reply text.</summary>
 public sealed record ChatResponse(string Reply);
+
+/// <summary>Request body for POST /feedback: what the user said, plus the coach's previous line for context.</summary>
+public sealed record FeedbackRequest(string Text, string? Context);
+
+/// <summary>
+/// Language feedback on one spoken sentence.
+/// IsCorrect=true means no real problems (Issues may then be empty).
+/// </summary>
+public sealed record FeedbackResponse(bool IsCorrect, string Corrected, List<string> Issues, string Better);

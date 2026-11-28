@@ -107,6 +107,38 @@ function speak(text) {
   });
 }
 
+// Ask the server for grammar/vocabulary feedback and show it under the user's message.
+// Runs in parallel with the chat reply, so it never slows the conversation.
+async function loadFeedback(text, context) {
+  try {
+    const res = await fetch('/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, context })
+    });
+    if (res.status !== 200) return; // 204 = no feedback available
+    const fb = await res.json();
+    log('Feedback:', fb);
+
+    const card = document.createElement('div');
+    card.className = 'feedback';
+    if (fb.isCorrect) {
+      card.innerHTML = '✅ Well said!' + (fb.better && fb.better !== text ? `<br>💡 More professional: <b>${escapeHtml(fb.better)}</b>` : '');
+    } else {
+      card.innerHTML = `✏️ Say: <b>${escapeHtml(fb.corrected)}</b>` +
+        fb.issues.map(i => `<br>• ${escapeHtml(i)}`).join('') +
+        (fb.better ? `<br>💡 More professional: <b>${escapeHtml(fb.better)}</b>` : '');
+    }
+    chatEl.appendChild(card);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  } catch (e) { console.warn('[EnglishCoach] Feedback failed', e); }
+}
+
+// Prevent model text from being interpreted as HTML.
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 // One full conversation turn.
 async function takeTurn() {
   micBtn.disabled = true;
@@ -124,6 +156,10 @@ async function takeTurn() {
     showScores(scores);
     if (scores) log('Pronunciation scores:', scores);
     history.push({ role: 'user', content: heard });
+
+    // Fire feedback request now (not awaited) using the coach's last line as context.
+    const lastCoachLine = [...history].reverse().find(m => m.role === 'assistant')?.content;
+    loadFeedback(heard, lastCoachLine);
 
     statusEl.textContent = 'Thinking...';
     const res = await fetch('/chat', {
