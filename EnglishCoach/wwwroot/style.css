@@ -1,0 +1,10 @@
+body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1d2733; }
+main { max-width: 640px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
+#chat { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.msg { padding: 10px 14px; border-radius: 14px; max-width: 85%; line-height: 1.4; }
+.user { background: #2563eb; color: #fff; align-self: flex-end; }
+.assistant { background: #fff; border: 1px solid #d5dbe1; align-self: flex-start; }
+#status { color: #5b6773; min-height: 1.4em; }
+#mic { font-size: 1.2rem; padding: 16px; border: 0; border-radius: 999px; background: #16a34a; color: #fff; }
+#mic.listening { background: #dc2626; }
+#mic:disabled { background: #9aa5b1; }

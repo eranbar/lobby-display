@@ -33,6 +33,10 @@ var app = builder.Build();
 var logger = app.Services.GetRequiredService<ILogger<Program>>();
 
 // ---- Endpoints -----------------------------------------------------------
+// Serve the web page from wwwroot/ (index.html is the default document).
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 // Simple health check: proves the server is up (also useful after deploying).
 app.MapGet("/health", () =>
 {
