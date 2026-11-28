@@ -8,3 +8,6 @@ main { max-width: 640px; margin: 0 auto; padding: 16px; display: flex; flex-dire
 #mic { font-size: 1.2rem; padding: 16px; border: 0; border-radius: 999px; background: #16a34a; color: #fff; }
 #mic.listening { background: #dc2626; }
 #mic:disabled { background: #9aa5b1; }
+
+.scores { font-size: .8rem; color: #5b6773; align-self: flex-end; max-width: 85%; text-align: right; }
+.scores .bad { color: #dc2626; font-weight: 600; }

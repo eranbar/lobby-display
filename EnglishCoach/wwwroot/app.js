@@ -1,4 +1,5 @@
-// English Coach - Step 3: voice conversation using the BROWSER's built-in speech APIs.
+// English Coach - voice conversation.
+// Uses Azure Pronunciation Assessment when configured (text + scores), else the browser's speech APIs.
 // Flow: mic -> text -> POST /chat -> reply text -> spoken aloud -> ready for next turn.
 'use strict';
 
@@ -11,9 +12,19 @@ const history = [];
 
 // Browser speech recognition (Chrome/Edge expose it as webkitSpeechRecognition).
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (!Recognition) {
-  statusEl.textContent = 'Speech recognition is not supported here. Use Chrome or Edge.';
-  micBtn.disabled = true;
+
+// Filled at startup if the server has Azure Speech configured.
+let azure = null; // { token, region }
+
+async function init() {
+  try {
+    const cfg = await (await fetch('/speech-token')).json();
+    if (cfg.configured) { azure = cfg; log('Using Azure pronunciation assessment'); }
+  } catch (e) { console.warn('[EnglishCoach] Azure check failed', e); }
+  if (!azure && !Recognition) {
+    statusEl.textContent = 'Speech recognition is not supported here. Use Chrome or Edge.';
+    micBtn.disabled = true;
+  }
 }
 
 function log(...args) { console.log('[EnglishCoach]', ...args); }
@@ -26,7 +37,53 @@ function addMessage(role, text) {
   chatEl.scrollTop = chatEl.scrollHeight;
 }
 
-// Listen once; resolves with the recognized text.
+// Azure: listen once and return { text, scores } with pronunciation assessment.
+function listenAzure() {
+  return new Promise(async (resolve, reject) => {
+    // Tokens last ~10 minutes, so fetch a fresh one each turn.
+    const cfg = await (await fetch('/speech-token')).json();
+    if (!cfg.configured) return reject(new Error('Azure token unavailable'));
+
+    const speechConfig = SpeechSDK.SpeechConfig.fromAuthorizationToken(cfg.token, cfg.region);
+    speechConfig.speechRecognitionLanguage = 'en-US';
+    const audio = SpeechSDK.AudioConfig.fromDefaultMicrophoneInput();
+    const recognizer = new SpeechSDK.SpeechRecognizer(speechConfig, audio);
+
+    // Empty reference text = free speech (no script to compare with).
+    const pa = new SpeechSDK.PronunciationAssessmentConfig(
+      '', SpeechSDK.PronunciationAssessmentGradingSystem.HundredMark,
+      SpeechSDK.PronunciationAssessmentGranularity.Word, false);
+    pa.enableProsodyAssessment = true;
+    pa.applyTo(recognizer);
+
+    recognizer.recognizeOnceAsync(result => {
+      recognizer.close();
+      if (result.reason !== SpeechSDK.ResultReason.RecognizedSpeech) return resolve(null);
+      const r = SpeechSDK.PronunciationAssessmentResult.fromResult(result);
+      resolve({
+        text: result.text,
+        scores: {
+          accuracy: r.accuracyScore, fluency: r.fluencyScore, prosody: r.prosodyScore,
+          weakWords: (r.detailResult?.Words ?? [])
+            .filter(w => w.PronunciationAssessment.AccuracyScore < 70)
+            .map(w => w.Word)
+        }
+      });
+    }, err => { recognizer.close(); reject(new Error(err)); });
+  });
+}
+
+function showScores(s) {
+  if (!s) return;
+  const div = document.createElement('div');
+  div.className = 'scores';
+  const weak = s.weakWords.length ? ` · <span class="bad">Check: ${s.weakWords.join(', ')}</span>` : '';
+  div.innerHTML = `Accuracy ${Math.round(s.accuracy)} · Fluency ${Math.round(s.fluency)}` +
+    (s.prosody ? ` · Intonation ${Math.round(s.prosody)}` : '') + weak;
+  chatEl.appendChild(div);
+}
+
+// Browser fallback: listen once; resolves with the recognized text.
 function listen() {
   return new Promise((resolve, reject) => {
     const rec = new Recognition();
@@ -56,12 +113,16 @@ async function takeTurn() {
   micBtn.classList.add('listening');
   statusEl.textContent = 'Listening...';
   try {
-    const heard = await listen();
+    let heard, scores = null;
+    if (azure) { const r = await listenAzure(); heard = r?.text; scores = r?.scores; }
+    else { heard = await listen(); }
     micBtn.classList.remove('listening');
     if (!heard) { statusEl.textContent = "I didn't hear anything. Try again."; return; }
     log('Heard:', heard);
 
     addMessage('user', heard);
+    showScores(scores);
+    if (scores) log('Pronunciation scores:', scores);
     history.push({ role: 'user', content: heard });
 
     statusEl.textContent = 'Thinking...';
@@ -90,3 +151,5 @@ async function takeTurn() {
 }
 
 micBtn.addEventListener('click', takeTurn);
+
+init();

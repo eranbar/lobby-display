@@ -23,7 +23,11 @@ builder.Services
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
+// Azure Speech settings are optional (no ValidateOnStart).
+builder.Services.Configure<AzureSpeechOptions>(builder.Configuration.GetSection(AzureSpeechOptions.SectionName));
+
 // ---- Services ------------------------------------------------------------
+builder.Services.AddHttpClient<AzureSpeechTokenService>();
 // Typed HttpClient: the factory manages connections for us.
 builder.Services.AddHttpClient<ClaudeChatService>(c =>
     c.BaseAddress = new Uri("https://api.anthropic.com/"));
@@ -42,6 +46,26 @@ app.MapGet("/health", () =>
 {
     logger.LogInformation("Health check requested");
     return Results.Ok(new { status = "ok", time = DateTime.UtcNow });
+});
+
+// GET /speech-token -> { configured, token, region }. configured=false means "use browser speech".
+app.MapGet("/speech-token", async (AzureSpeechTokenService azure, CancellationToken ct) =>
+{
+    if (!azure.IsConfigured)
+    {
+        logger.LogInformation("Azure Speech not configured - client will use browser speech");
+        return Results.Ok(new { configured = false });
+    }
+    try
+    {
+        var token = await azure.GetTokenAsync(ct);
+        return Results.Ok(new { configured = true, token, region = azure.Region });
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Could not get Azure token");
+        return Results.Ok(new { configured = false }); // degrade gracefully
+    }
 });
 
 // POST /chat  { "messages": [ { "role": "user", "content": "Hello" } ] }
